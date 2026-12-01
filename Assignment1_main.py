@@ -150,12 +150,81 @@ for case in cases:
     M = case[0]
     mode = case[1]
 
+
+
+
+
+
+
+
+
 """2. Calculate the thrust"""
+#calculate thrust produced in dry/wet at 0.9Mach and wet at 2Mach
 
+#pressure is always calculated as total pressure
+def choked_thrust(T8, p8, m8, Mach, crit_PR): # eqs from handout slide 33 and 34
+    T8 = T8 * (2 / (k_g+1)) #from total to static temp
+    p8 = p8 / (crit_PR) #from total to static pressure
+    v8 = np.sqrt(k_g*R_g*T8)
+    rho8 = p8 / (R_g*T8)
+    A8 = m8 / (rho8*v8)
+    return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref)) + A8*(p8 - p_ref)
 
+def unchoked_thrust(T8, p8, m8, Mach, eta_n): #eqs from handout slide 38 and 49
+    #unchoked flow => p8 = p_ref so idk why the formula is like this
+    #added one instead of ratio in case of numerical errors
+    v8 = np.sqrt(2*cp_g*eta_n*T8*(1 - 1**((k_g-1)/k_g)))
+    return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref))
 
+#crit PR ratio: use k_g as bypass is nonexistent due to AB nozzle
+crit_PR_AB_dry = (1 - (1/eta_n['dry'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
+crit_PR_AB_wet = (1 - (1/eta_n['wet'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
 
-"""3. T-s diagrams"""
+### TODO: make sure T, p, m inputs correspond to the right conditions
+if (p8 / p_ref) > crit_PR_AB_dry: #choked
+    Thrust_dry = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_dry)
+    Thrust_wet_cruise = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_wet)
+    Thrust_wet_max = choked_thrust(T8, p8, m8, M_max, crit_PR_AB_wet)
+
+else: #unchoked flow (p8/p0 <= critical PR)
+    Thrust_dry = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['dry'])
+    Thrust_wet_cruise = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['wet'])
+    Thrust_wet_max = unchoked_thrust(T8, p8, m8, M_max, eta_n['wet'])
+   
+"""3. T-S diagrams"""
+# dS = (delQ/T)
+# plan: calculate delta S for 2,3 vs 4,5 and 4,5 vs 7,8 to get the ratios right
+# Qin = m*cp*(T4 - T3) = delQ for 2,3 vs 4,5
+# QinAB = m*cp*(T7 - T5) = delQ for 4,5 vs 7,8
+def dS(m, T3, T4, T5, T7):
+    dS_cc = m*cp_g*(T4 - T3)
+    dS_AB = m*cp_g*(T7 - T5) #T64 is where BP and core seem to have mixed? 
+    S_base = T_ref / (0.5*(dS_cc + dS_AB)) #super random scaling
+    return dS_cc, dS_AB, S_base
+
+def TS_diag(Mach, AB):
+    ##TODO: fill in definition of t2-t8 and m for various conditions
+    if AB = 'dry':
+        T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
+        dS_cc, dS_AB, S_base = dS(m, T3, T4, T5, T7)
+        S45 = S_base + dS_cc
+        S78 = S45 + dS_AB
+    else: 
+        if Mach = M_cruise: 
+            T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
+            dS_cc, dS_AB, S_base = dS(m, T3, T4, T5, T7)
+            S45 = S_base + dS_cc
+            S78 = S45 + dS_AB
+        else: 
+            T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
+            dS_cc, dS_AB, S_base = dS(m,T3, T4, T5, T7)
+            S45 = S_base + dS_cc 
+    T_diagram = [T_ref, T2, T3, T4, T5, T7, T8] #y axis
+    S_diagram = [S_base, S_base, S_base, S45, S45, S78, S78] #x axis
+
+    ##TODO: add markers with numbers
+    plt.plot(S_diagram, T_diagram, "bo")
+    plt.show()
 
 
 
