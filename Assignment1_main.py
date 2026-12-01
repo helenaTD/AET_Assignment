@@ -198,6 +198,8 @@ def thrust_calc(case):
 Thrust_dry = thrust_calc(cases[0])
 Thrust_wet_cruise = thrust_calc(cases[1])
 Thrust_wet_max = thrust_calc(cases[2])
+
+print(f"Thrust\nDry = {Thrust_dry}\nWet, Cruise = {Thrust_wet_cruise}\nWet, Max = {Thrust_wet_max}")
    
 """3. T-S diagrams"""
 # dS = (delQ/T)
