@@ -43,13 +43,7 @@ LHV = 43e6          # J/kg
 
 # reference for corrected mass flow
 T_ref, p_ref = 288.15, 101325 
-
-cases = [(0.9, 'dry'), (0.9, 'wet'), (2.0, 'wet')]
-
-
-
-
-
+T_a, p_a = 216.65, 22632   # ISA 11km (assumption)
 
 
 """1. Calculate engine parameters"""
@@ -73,7 +67,7 @@ def fan_cond(p_t2, T_t2, m_inlet): # 2 - 21, 3 -13
     T_t21 = T_t2 * (1 + 1/eta_c* ((p_t21/p_t2)**((k_a-1)/k_a) - 1))
     T_t13 = float(T_t21)
     W_fan = m_inlet * cp_a * (T_t21 - T_t2)
-    return p_t13, p_t21, T_t13, T_t21
+    return p_t13, p_t21, T_t13, T_t21, W_fan
 
 def HPC_cond(p_t2, T_t21, p_t21, m_21): # 25 - 3, 21=25
     p_t3 = OPR * p_t2 #usinf overall pressure ratio, so from stage 2
@@ -95,9 +89,8 @@ def CombC_cond(m_3, T_t3, p_t3): # 3 - 4
 def HPT_cond(W_HCP, m_4, T_t4, p_t4): # 4 - 45
     #Drives the HPC
     T_t45 = T_t4 - (W_HCP/(eta_m* m_4* cp_g))
-    p_t41 = p_t4
+    p_t41, T_t41 = p_t4, T_t4   # no cooling flows so 41 = 4
     p_t45 = p_t4 * (1 - 1/eta_t*(1 - T_t45/T_t4))**(k_g/(k_g-1))
-    T_t41 = T_t45/ (1 - eta_t * (1 - (p_t45/p_t41)** ((k_g-1)/k_g)))
     m_45 = m_4
     return p_t45, T_t45, m_45, p_t41, T_t41
 
@@ -114,13 +107,14 @@ def LPT_cond(W_fan, T_t45, m_45, p_t45): #45 - 5
 def mixer(m_5, T_t5, p_t5, m_13, T_t13, p_t13):  # 6 + 16 - 64
     m_64 = m_5 + m_13
     T_t64 = (m_5*cp_g*T_t5 + m_13*cp_a*T_t13) / (m_5*cp_g + m_13*cp_a)
-    p_t64 = (m_5*p_t5 + m_13*p_t13) / m_64   
+    #p_t64 = (m_5*p_t5 + m_13*p_t13) / m_64   
+    p_t64 = min(p_t5, p_t13)  # conservative, always satisfies 2nd law thermodynamics, before entrooy change was negative
     print("p_t6/p_t16 =", p_t5/p_t13)     # theres a mismatch in pressures  
     return m_64, T_t64, p_t64
 
 def AB_cond(mode, m_64, T_t64, p_t64): # 64 - 7
     p_t7 = PR_ab[mode] * p_t64    
-    if mode == 'dry':
+    if mode == "dry":
         T_t7, m_f_ab = T_t64, 0
     else:
         T_t7 = float(T_ab)
@@ -145,13 +139,46 @@ def nozzle_cond(mode, m_7, T_t7, p_t7, pa):  # 7 - 8
 
 #Dry mode and wet mode @ 0.9 Mach cruise 
 #Wet mode @ 2.0 Mach cruise 
-
+cases = [(0.9, "dry"), (0.9, "wet"), (2.0, "wet")]
+results = {}
 for case in cases:
     M = case[0]
     mode = case[1]
+    v0 = M * (k_a*R_a*T_a)**0.5
+    T_t2, p_t2, m_inlet, m_21, m_13 = inlet_cond(M, p_a, T_a)
+    p_t13, p_t21, T_t13, T_t21, W_fan = fan_cond(p_t2, T_t2, m_inlet)
+    p_t3, T_t3, T_t25, p_t25, m_3, m_25, W_HCP =  HPC_cond(p_t2, T_t21, p_t21, m_21)
+    p_t4, T_t4, m_4, m_f = CombC_cond(m_3, T_t3, p_t3)
+    p_t45, T_t45, m_45, p_t41, T_t41 = HPT_cond(W_HCP, m_4, T_t4, p_t4)
+    p_t5, T_t5, m_5 = LPT_cond(W_fan, T_t45, m_45, p_t45)
+    m_64, T_t64, p_t64 = mixer(m_5, T_t5, p_t5, m_13, T_t13, p_t13)
+    p_t7, T_t7, m_7, m_f_ab =AB_cond(mode, m_64, T_t64, p_t64)
+    T_8, p_8, v_8, A_8 = nozzle_cond(mode, m_7, T_t7, p_t7, p_a)
+    results[(M, mode)] = {
+        '0':  {'m': m_inlet, 'p': p_a,   'T': T_a},
+        '2':  {'m': m_inlet, 'p': p_t2,  'T': T_t2},
+        '21': {'m': m_21,    'p': p_t21, 'T': T_t21},
+        '13': {'m': m_13,    'p': p_t13, 'T': T_t13},
+        '25': {'m': m_25,    'p': p_t25, 'T': T_t25},
+        '3':  {'m': m_3,     'p': p_t3,  'T': T_t3},
+        '4':  {'m': m_4,     'p': p_t4,  'T': T_t4},
+        '45': {'m': m_45,    'p': p_t45, 'T': T_t45},
+        '5':  {'m': m_5,     'p': p_t5,  'T': T_t5},
+        '6':  {'m': m_5,     'p': p_t5,  'T': T_t5},
+        '16': {'m': m_13,    'p': p_t13, 'T': T_t13},
+        '64': {'m': m_64,    'p': p_t64, 'T': T_t64},
+        '7':  {'m': m_7,     'p': p_t7,  'T': T_t7},
+        '8':  {'m': m_7,     'p': p_8,   'T': T_8},    # static
+        'perf': {'v0': v0, 'm_f': m_f, 'm_f_ab': m_f_ab, 'v_8': v_8, 'A_8': A_8,
+                 'W_fan': W_fan, 'W_HPC': W_HCP},}
 
-
-
+# print station tables
+for (M, mode), st in results.items():
+    print(f'\nM = {M}, {mode}')
+    print(f'{"stn":>4} {"m [kg/s]":>9} {"p [kPa]":>9} {"T [K]":>8}')
+    for stn, s in st.items():
+        if stn != 'perf':
+            print(f'{stn:>4} {s["m"]:9.2f} {s["p"]/1e3:9.2f} {s["T"]:8.1f}')
 
 
 
