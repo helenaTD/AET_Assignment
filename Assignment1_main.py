@@ -184,39 +184,49 @@ for (M, mode), st in results.items():
 
 
 
-
 """2. Calculate the thrust"""
 #calculate thrust produced in dry/wet at 0.9Mach and wet at 2Mach
 
 #pressure is always calculated as total pressure
-def choked_thrust(T8, p8, m8, Mach, crit_PR): # eqs from handout slide 33 and 34
-    T8 = T8 * (2 / (k_g+1)) #from total to static temp
-    p8 = p8 / (crit_PR) #from total to static pressure
-    v8 = np.sqrt(k_g*R_g*T8)
-    rho8 = p8 / (R_g*T8)
-    A8 = m8 / (rho8*v8)
-    return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref)) + A8*(p8 - p_ref)
+## COMMENTED OUT SINCE MOST CALCS WERE INCLUDED IN NOZZLE_COND FUNCTION
+# def choked_thrust(T8, p8, m8, Mach, crit_PR): # eqs from handout slide 33 and 34
+#     T8 = T8 * (2 / (k_g+1)) #from total to static temp
+#     p8 = p8 / (crit_PR) #from total to static pressure
+#     v8 = np.sqrt(k_g*R_g*T8)
+#     rho8 = p8 / (R_g*T8)
+#     A8 = m8 / (rho8*v8)
+#     return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref)) + A8*(p8 - p_ref)
 
-def unchoked_thrust(T8, p8, m8, Mach, eta_n): #eqs from handout slide 38 and 49
-    #unchoked flow => p8 = p_ref so idk why the formula is like this
-    #added one instead of ratio in case of numerical errors
-    v8 = np.sqrt(2*cp_g*eta_n*T8*(1 - 1**((k_g-1)/k_g)))
-    return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref))
+# def unchoked_thrust(T8, p8, m8, Mach, eta_n): #eqs from handout slide 38 and 49
+#     #unchoked flow => p8 = p_ref so idk why the formula is like this
+#     #added one instead of ratio in case of numerical errors
+#     v8 = np.sqrt(2*cp_g*eta_n*T8*(1 - 1**((k_g-1)/k_g)))
+#     return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref))
 
-#crit PR ratio: use k_g as bypass is nonexistent due to AB nozzle
-crit_PR_AB_dry = (1 - (1/eta_n['dry'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
-crit_PR_AB_wet = (1 - (1/eta_n['wet'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
+# #crit PR ratio: use k_g as bypass is nonexistent due to AB nozzle
+# crit_PR_AB_dry = (1 - (1/eta_n['dry'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
+# crit_PR_AB_wet = (1 - (1/eta_n['wet'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
 
-### TODO: make sure T, p, m inputs correspond to the right conditions
-if (p8 / p_ref) > crit_PR_AB_dry: #choked
-    Thrust_dry = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_dry)
-    Thrust_wet_cruise = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_wet)
-    Thrust_wet_max = choked_thrust(T8, p8, m8, M_max, crit_PR_AB_wet)
+# ### TODO: make sure T, p, m inputs correspond to the right conditions
+# if (p8 / p_ref) > crit_PR_AB_dry: #choked
+#     Thrust_dry = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_dry)
+#     Thrust_wet_cruise = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_wet)
+#     Thrust_wet_max = choked_thrust(T8, p8, m8, M_max, crit_PR_AB_wet)
 
-else: #unchoked flow (p8/p0 <= critical PR)
-    Thrust_dry = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['dry'])
-    Thrust_wet_cruise = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['wet'])
-    Thrust_wet_max = unchoked_thrust(T8, p8, m8, M_max, eta_n['wet'])
+# else: #unchoked flow (p8/p0 <= critical PR)
+#     Thrust_dry = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['dry'])
+#     Thrust_wet_cruise = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['wet'])
+#     Thrust_wet_max = unchoked_thrust(T8, p8, m8, M_max, eta_n['wet'])
+
+
+def thrust_calc(case, m_8, T_8, p_8, v_8, A_8, pa, Ta):
+    # T_8, p_8, v_8, A_8 = nozzle_cond(case[1], m_7, T_t7, p_t7, pa)
+    return m_8*(v_8 - case[0]*np.sqrt(k_a*R_a*Ta)) + A_8*(p_8 - pa)
+
+## TODO: input correct m, T, p, and the nozzle_cond things
+Thrust_dry = thrust_calc(cases[0], m_8, T_8, p_8, v_8, A_8, p_ref, T_ref)
+Thrust_wet_cruise = thrust_calc(cases[1], m_8, T_8, p_8, v_8, A_8, p_ref, T_ref)
+Thrust_wet_max = thrust_calc(cases[2], m_8, T_8, p_8, v_8, A_8, p_ref, T_ref)
    
 """3. T-S diagrams"""
 # dS = (delQ/T)
@@ -229,15 +239,15 @@ def dS(m, T3, T4, T5, T7):
     S_base = T_ref / (0.5*(dS_cc + dS_AB)) #super random scaling
     return dS_cc, dS_AB, S_base
 
-def TS_diag(Mach, AB):
+def TS_diag(case):
     ##TODO: fill in definition of t2-t8 and m for various conditions
-    if AB = 'dry':
+    if case[1] = 'dry':
         T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
         dS_cc, dS_AB, S_base = dS(m, T3, T4, T5, T7)
         S45 = S_base + dS_cc
         S78 = S45 + dS_AB
     else: 
-        if Mach = M_cruise: 
+        if case[0] = M_cruise: 
             T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
             dS_cc, dS_AB, S_base = dS(m, T3, T4, T5, T7)
             S45 = S_base + dS_cc
@@ -257,3 +267,7 @@ def TS_diag(Mach, AB):
 
 
 """4. Calculate efficiencies and Sankey diagram"""
+
+#eta_comb = m*cp*deltaT/mf*LHVf
+
+#eta_thdy = Pgg/m*cp*deltaT
