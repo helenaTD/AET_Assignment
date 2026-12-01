@@ -230,7 +230,9 @@ def TS_diag(case):
     plt.title(f"T-S diagram at Mach {case[0]}, {case[1]} mode")
     plt.xlabel("S")
     plt.ylabel("T") #would be nice to flip
-    plt.plot(S_diagram, T_diagram, "r", marker = "o", mec = 'b', mfc = 'b')
+    plt.plot([S_diagram[-1], S_diagram[0]], [T_diagram[-1], T_diagram[0]], color = "rosybrown", linestyle = "--") #connecting station 0 and 8
+    plt.plot(S_diagram, T_diagram, "darkorange", marker = "o", mec = 'tab:blue', mfc = 'tab:blue') 
+    
 
     for i in range(len(T_diagram)):
         plt.text((S_diagram[i] + 10**6), (T_diagram[i] - T_a*0.25), markerlabel[i]) #somewhat arbitrary offset, label 0 and 2 still overlap
@@ -337,39 +339,3 @@ plt.show()
 
 
 
-
-""" old code (delete when done) """
-#pressure is always calculated as total pressure
-## COMMENTED OUT SINCE MOST CALCS WERE INCLUDED IN NOZZLE_COND FUNCTION
-# def choked_thrust(T8, p8, m8, Mach, crit_PR): # eqs from handout slide 33 and 34
-#     T8 = T8 * (2 / (k_g+1)) #from total to static temp
-#     p8 = p8 / (crit_PR) #from total to static pressure
-#     v8 = np.sqrt(k_g*R_g*T8)
-#     rho8 = p8 / (R_g*T8)
-#     A8 = m8 / (rho8*v8)
-#     return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref)) + A8*(p8 - p_ref)
-
-# def unchoked_thrust(T8, p8, m8, Mach, eta_n): #eqs from handout slide 38 and 49
-#     #unchoked flow => p8 = p_ref so idk why the formula is like this
-#     #added one instead of ratio in case of numerical errors
-#     v8 = np.sqrt(2*cp_g*eta_n*T8*(1 - 1**((k_g-1)/k_g)))
-#     return m8*(v8 - Mach*np.sqrt(k_a*R_a*T_ref))
-
-# #crit PR ratio: use k_g as bypass is nonexistent due to AB nozzle
-# crit_PR_AB_dry = (1 - (1/eta_n['dry'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
-# crit_PR_AB_wet = (1 - (1/eta_n['wet'])*((k_g-1)/(k_g+1)))**(-k_g/(k_g-1))
-
-# ### TODO: make sure T, p, m inputs correspond to the right conditions
-# if (p8 / p_ref) > crit_PR_AB_dry: #choked
-#     Thrust_dry = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_dry)
-#     Thrust_wet_cruise = choked_thrust(T8, p8, m8, M_cruise, crit_PR_AB_wet)
-#     Thrust_wet_max = choked_thrust(T8, p8, m8, M_max, crit_PR_AB_wet)
-
-# else: #unchoked flow (p8/p0 <= critical PR)
-#     Thrust_dry = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['dry'])
-#     Thrust_wet_cruise = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['wet'])
-#     Thrust_wet_max = unchoked_thrust(T8, p8, m8, M_max, eta_n['wet'])
-
-# def thrust_calc(case, m_8, T_8, p_8, v_8, A_8, pa, Ta):
-#     # T_8, p_8, v_8, A_8 = nozzle_cond(case[1], m_7, T_t7, p_t7, pa)
-#     return m_8*(v_8 - case[0]*np.sqrt(k_a*R_a*Ta)) + A_8*(p_8 - pa)
