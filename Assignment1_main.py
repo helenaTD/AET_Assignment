@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.sankey import Sankey
 
 """F-16C Block 50 Aircraft Parameters"""
 MTOW = 19200        # kg
@@ -15,13 +16,14 @@ h_ceiling = 15200   # m
 """F100 ENGINE input data"""
 # cycle
 BPR = 0.36
-m_corr = 100        # kg/s
-PR_fan = 3.8
+m_corr = 110        # kg/s
+PR_fan = 3.0
 OPR = 32
 PR_hpc = OPR / PR_fan
 TIT = 1700          # K
 T_ab = 2200         # K, wet only
 
+PR_inlet = {"subsonic": 0.98, "supersonic": 0} #in code later substitue in the function
 # efficiencies
 eta_c = 0.85
 eta_t = 0.87
@@ -43,7 +45,7 @@ LHV = 43e6          # J/kg
 
 # reference for corrected mass flow
 T_ref, p_ref = 288.15, 101325 
-T_a, p_a = 216.65, 22632   # ISA 11km (assumption)
+T_a, p_a = 216, 22631   # ISA 11km (assumption)
 
 
 """1. Calculate engine parameters"""
@@ -51,9 +53,13 @@ T_a, p_a = 216.65, 22632   # ISA 11km (assumption)
 def inlet_cond(M, pa, Ta): # 0 - 2
     T_ta = Ta* (1 + (k_a-1)/2*M**2)
     p_ta = pa* (1 + (k_a-1)/2 *M**2)**(k_a/(k_a-1))
-    #no inlet pressure loss specified
-    T_t2 = T_ta
-    p_t2 = p_ta
+    if M < 1:
+        pi_inlet = PR_inlet['subsonic']
+    else: 
+        pi_inlet = 1.0 - 0.075 * (float(M) - 1)**1.35
+
+    T_t2 = float(T_ta)
+    p_t2 = pi_inlet * p_ta
     m_inlet = m_corr * (p_t2/p_ref) / (T_t2/T_ref)**0.5
     m_core = m_inlet/(1+BPR)
     m_bp = m_inlet*BPR/(1+BPR)
@@ -106,9 +112,8 @@ def LPT_cond(W_fan, T_t45, m_45, p_t45): #45 - 5
 
 def mixer(m_5, T_t5, p_t5, m_13, T_t13, p_t13):  # 6 + 16 - 64
     m_64 = m_5 + m_13
-    T_t64 = (m_5*cp_g*T_t5 + m_13*cp_a*T_t13) / (m_5*cp_g + m_13*cp_a)
-    #p_t64 = (m_5*p_t5 + m_13*p_t13) / m_64   
-    p_t64 = min(p_t5, p_t13)  # conservative, always satisfies 2nd law thermodynamics, before entrooy change was negative
+    T_t64 = (m_5*cp_g*T_t5 + m_13*cp_a*T_t13) / (m_5*cp_g + m_13*cp_a)   
+    p_t64 = (m_5*p_t5 + m_13*p_t13) / m_64   # mass-averaged total pressure(given)
     print("p_t6/p_t16 =", p_t5/p_t13)     # theres a mismatch in pressures  
     return m_64, T_t64, p_t64
 
@@ -236,12 +241,99 @@ def TS_diag(case):
 TS_diag(cases[1])
 #TS_diag(cases[2])
 
+
+
 """4. Calculate efficiencies and Sankey diagram"""
+x_g = (k_g-1)/k_g
 
-#eta_comb = m*cp*deltaT/mf*LHVf
+def gas_power(st, mode, v0):
+    # g is where the turbine has delivered exactly the power needed to compress the core flow from 2 to 3
+    m_3, m_4 = st["3"]["m"], st["4"]["m"]
+    T_g = st["4"]["T"] - m_3*cp_a*(st["3"]["T"] - st["2"]["T"]) / (eta_m*m_4*cp_g)
+    p_g = st["4"]["p"] * (1 - 1/eta_t*(1 - T_g/st["4"]["T"]))**(1/x_g)
+    P_gg = m_4*cp_g*T_g*(1 - (p_a/p_g)**x_g) - 0.5*m_3*v0**2 # in reader   
+    if mode == "wet":   # extra gas power from the AB heat
+        P_gg += cp_g*(1 - (p_a/st["7"]["p"])**x_g) * (st["7"]["m"]*st["7"]["T"] - st["64"]["m"]*st["64"]["T"])
+    return P_gg
 
-#eta_thdy = Pgg/m*cp*deltaT
+def heat_fun(m_3, deltaT_comb, m_64, deltaT_ab):
+    return m_3*cp_g*deltaT_comb + m_64*cp_g*deltaT_ab # deltaT_ab=0 in dry mode
 
+def eta_comb_fun(m_f, m_f_ab, Q):
+    return Q / ((m_f + m_f_ab)*LHV)
+
+def eta_thdy_fun(Q, P_gg):
+    return P_gg / Q
+
+def eta_jet_gener_fun(m_in, m_7, v_j, v_0, P_gg):
+    return 0.5*(m_7*v_j**2 - m_in*v_0**2) / P_gg
+
+def eta_prop_fun(m_in, m_7, v_j, v_0):
+    return (m_7*v_j - m_in*v_0)*v_0 / (0.5*(m_7*v_j**2 - m_in*v_0**2))
+
+eff = {}
+
+for case in cases:
+    #get values from results before
+    M, mode = case
+    st = results[(M, mode)]
+    pf = st["perf"]
+    m_in, m_3, m_64, m_7 = st["2"]["m"], st["3"]["m"], st["64"]["m"], st["7"]["m"]
+    v_0, m_f, m_f_ab = pf["v0"], pf["m_f"], pf["m_f_ab"]
+
+    deltaT_comb = st["4"]["T"] - st["3"]["T"]
+    deltaT_ab = st["7"]["T"] - st["64"]["T"]
+    P_gg = gas_power(st, mode, v_0)
+    Q = heat_fun(m_3, deltaT_comb, m_64, deltaT_ab)
+
+    v_j = pf['v_8'] + pf['A_8']*(st['8']['p'] - p_a)/m_7
+    
+    eta_comb = eta_comb_fun(m_f, m_f_ab, Q)
+    eta_thdy =eta_thdy_fun(Q, P_gg)
+    eta_jet_gener= eta_jet_gener_fun(m_in, m_7, v_j, v_0, P_gg)
+    eta_prop = eta_prop_fun(m_in, m_7, v_j, v_0)
+
+    eta_thermal = eta_comb * eta_thdy * eta_jet_gener
+    eta_total = eta_thermal * eta_prop
+
+    eff[(M, mode)] = {'eta_comb': eta_comb, 'eta_thdy': eta_thdy, 'eta_jet': eta_jet_gener,
+                      'eta_prop': eta_prop, 'eta_th': eta_thermal, 'eta_total': eta_total}
+
+    print(f'\nM = {M}, {mode}')
+    for k, v in eff[(M, mode)].items():
+        if k.startswith('eta'):
+            print(f'  {k:9s} = {v:.3f}')
+
+
+
+#Sankey diagrams
+names  = ['Chemical power', 'Heat', 'Gas power', 'Kinetic power', 'Thrust power']
+losses = ['Incomplete\ncombustion', 'Heat rejected', 'Jet generation\nlosses', 'Residual jet\nkinetic energy']
+
+fig, axs = plt.subplots(3, 1, figsize=(11, 13))
+for ax, (M, mode) in zip(axs, cases):
+    e = eff[(M, mode)]
+    # energy levels in % of chemical power
+    lv = [100]
+    for k in ["eta_comb", "eta_thdy", "eta_jet", "eta_prop"]:
+        lv.append(lv[-1] * e[k])
+    sk = Sankey(ax=ax, scale=0.01, unit='%', format='%.1f', gap=0.4, shoulder=0.05)
+    for i in range(4):
+        loss = lv[i] - lv[i+1]
+        if i == 0:
+            sk.add(flows=[lv[i], -loss, -lv[i+1]], orientations=[0, -1, 0],
+                   labels=[names[0], losses[0], None],
+                   pathlengths=[0.4, 0.5, 0.4], trunklength=1.6)
+        else:
+            sk.add(flows=[lv[i], -loss, -lv[i+1]], orientations=[0, -1, 0],
+                   labels=[None, losses[i], names[4] if i == 3 else None],
+                   pathlengths=[0.4, 0.5, 0.4], trunklength=1.6,
+                   prior=i-1, connect=(2, 0))
+    sk.finish()
+    ax.set_title(f"M = {M}, {mode}")
+    ax.axis("off")
+plt.tight_layout()
+plt.show()
 
 
 
