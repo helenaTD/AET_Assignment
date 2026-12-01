@@ -182,11 +182,71 @@ for (M, mode), st in results.items():
 
 
 
-
-
 """2. Calculate the thrust"""
 #calculate thrust produced in dry/wet at 0.9Mach and wet at 2Mach
 
+def thrust_calc(case):
+    m_8, p_8 = results[case[0], case[1]]['8']['m'], results[case[0], case[1]]['8']['p'],
+    v0, v_8, A_8 = results[case[0], case[1]]['perf']['v0'], results[case[0], case[1]]['perf']['v_8'], results[case[0], case[1]]['perf']['A_8']
+    return m_8*(v_8 - v0) + A_8*(p_8 - p_a)
+
+Thrust_dry = thrust_calc(cases[0])
+Thrust_wet_cruise = thrust_calc(cases[1])
+Thrust_wet_max = thrust_calc(cases[2])
+   
+"""3. T-S diagrams"""
+# dS = (delQ/T)
+# plan: calculate delta S for 2,3 vs 4,5 and 4,5 vs 7,8 to get the ratios right
+# Qin = m*cp*(T4 - T3) = delQ for 2,3 vs 4,5
+# QinAB = m*cp*(T7 - T5) = delQ for 4,5 vs 7,8
+def dS(case):
+    ##TODO: check if using m_3 and m_64 is the correct mass flow
+    #combustion chamber: from station 3 to 4
+    #ab combustion: from station 64 to 7
+    T_t3, m_3, T_t4, T_t64, m_64, T_t7 = results[case[0], case[1]]['3']['T'], results[case[0], case[1]]['3']['m'], results[case[0], case[1]]['4']['T'], results[case[0], case[1]]['64']['T'], results[case[0], case[1]]['64']['m'], results[case[0], case[1]]['7']['T']
+    dS_cc = m_3*cp_g*(T_t4 - T_t3)
+    dS_AB = m_64*cp_g*(T_t7 - T_t64) #T64 is where BP and core seem to have mixed? 
+    S_base = T_a / (0.5*(dS_cc + dS_AB)) #super random scaling
+    return dS_cc, dS_AB, S_base
+
+def TS_diag(case):
+    T_t2, T_t3, T_t4, T_t5, T_t64, T_t7, T_t8 = results[case[0], case[1]]['2']['T'], results[case[0], case[1]]['3']['T'], results[case[0], case[1]]['4']['T'], results[case[0], case[1]]['5']['T'], results[case[0], case[1]]['64']['T'], results[case[0], case[1]]['7']['T'], results[case[0], case[1]]['8']['T']
+    dS_cc, dS_AB, S_base = dS(case)
+    S45 = S_base + dS_cc #constant entropy btwn station 4 and 5
+    S78 = S45 + dS_AB #constant entropy btwn station 7 and 8
+    # print("difference cc ",dS_cc, "difference ab ", dS_AB)
+    # print("base S: ", S_base, "S45: ", S45, "S78: ", S78)
+
+    T_diagram = [T_a, T_t2, T_t3, T_t4, T_t5, T_t64, T_t7, T_t8] #y axis
+    S_diagram = [S_base, S_base, S_base, S45, S45, S45, S78, S78] #x axis
+    markerlabel = [0, 2, 3, 4, 5, 64, 7, 8]
+
+    ##TODO: calculate stuff for constant volume to get the nice lines instead of straight ones
+    plt.title(f"T-S diagram at Mach {case[0]}, {case[1]} mode")
+    plt.xlabel("S")
+    plt.ylabel("T") #would be nice to flip
+    plt.plot(S_diagram, T_diagram, "r", marker = "o", mec = 'b', mfc = 'b')
+
+    for i in range(len(T_diagram)):
+        plt.text((S_diagram[i] + 10**6), (T_diagram[i] - T_a*0.25), markerlabel[i]) #somewhat arbitrary offset, label 0 and 2 still overlap
+    plt.show()
+
+# UNCOMMENT TO SEE T-S DIAGRAM
+#TS_diag(cases[0])
+TS_diag(cases[1])
+#TS_diag(cases[2])
+
+"""4. Calculate efficiencies and Sankey diagram"""
+
+#eta_comb = m*cp*deltaT/mf*LHVf
+
+#eta_thdy = Pgg/m*cp*deltaT
+
+
+
+
+
+""" old code (delete when done) """
 #pressure is always calculated as total pressure
 ## COMMENTED OUT SINCE MOST CALCS WERE INCLUDED IN NOZZLE_COND FUNCTION
 # def choked_thrust(T8, p8, m8, Mach, crit_PR): # eqs from handout slide 33 and 34
@@ -218,56 +278,6 @@ for (M, mode), st in results.items():
 #     Thrust_wet_cruise = unchoked_thrust(T8, p8, m8, M_cruise, eta_n['wet'])
 #     Thrust_wet_max = unchoked_thrust(T8, p8, m8, M_max, eta_n['wet'])
 
-
-def thrust_calc(case, m_8, T_8, p_8, v_8, A_8, pa, Ta):
-    # T_8, p_8, v_8, A_8 = nozzle_cond(case[1], m_7, T_t7, p_t7, pa)
-    return m_8*(v_8 - case[0]*np.sqrt(k_a*R_a*Ta)) + A_8*(p_8 - pa)
-
-## TODO: input correct m, T, p, and the nozzle_cond things
-Thrust_dry = thrust_calc(cases[0], m_8, T_8, p_8, v_8, A_8, p_ref, T_ref)
-Thrust_wet_cruise = thrust_calc(cases[1], m_8, T_8, p_8, v_8, A_8, p_ref, T_ref)
-Thrust_wet_max = thrust_calc(cases[2], m_8, T_8, p_8, v_8, A_8, p_ref, T_ref)
-   
-"""3. T-S diagrams"""
-# dS = (delQ/T)
-# plan: calculate delta S for 2,3 vs 4,5 and 4,5 vs 7,8 to get the ratios right
-# Qin = m*cp*(T4 - T3) = delQ for 2,3 vs 4,5
-# QinAB = m*cp*(T7 - T5) = delQ for 4,5 vs 7,8
-def dS(m, T3, T4, T5, T7):
-    dS_cc = m*cp_g*(T4 - T3)
-    dS_AB = m*cp_g*(T7 - T5) #T64 is where BP and core seem to have mixed? 
-    S_base = T_ref / (0.5*(dS_cc + dS_AB)) #super random scaling
-    return dS_cc, dS_AB, S_base
-
-def TS_diag(case):
-    ##TODO: fill in definition of t2-t8 and m for various conditions
-    if case[1] = 'dry':
-        T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
-        dS_cc, dS_AB, S_base = dS(m, T3, T4, T5, T7)
-        S45 = S_base + dS_cc
-        S78 = S45 + dS_AB
-    else: 
-        if case[0] = M_cruise: 
-            T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
-            dS_cc, dS_AB, S_base = dS(m, T3, T4, T5, T7)
-            S45 = S_base + dS_cc
-            S78 = S45 + dS_AB
-        else: 
-            T2, T3, T4, T5, T7, T8 = T2, T3, T4, T5, T7, T8 #FILL IN
-            dS_cc, dS_AB, S_base = dS(m,T3, T4, T5, T7)
-            S45 = S_base + dS_cc 
-    T_diagram = [T_ref, T2, T3, T4, T5, T7, T8] #y axis
-    S_diagram = [S_base, S_base, S_base, S45, S45, S78, S78] #x axis
-
-    ##TODO: add markers with numbers
-    plt.plot(S_diagram, T_diagram, "bo")
-    plt.show()
-
-
-
-
-"""4. Calculate efficiencies and Sankey diagram"""
-
-#eta_comb = m*cp*deltaT/mf*LHVf
-
-#eta_thdy = Pgg/m*cp*deltaT
+# def thrust_calc(case, m_8, T_8, p_8, v_8, A_8, pa, Ta):
+#     # T_8, p_8, v_8, A_8 = nozzle_cond(case[1], m_7, T_t7, p_t7, pa)
+#     return m_8*(v_8 - case[0]*np.sqrt(k_a*R_a*Ta)) + A_8*(p_8 - pa)
