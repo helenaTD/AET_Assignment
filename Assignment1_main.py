@@ -206,38 +206,62 @@ print(f"Thrust\nDry = {Thrust_dry}\nWet, Cruise = {Thrust_wet_cruise}\nWet, Max 
 # plan: calculate delta S for 2,3 vs 4,5 and 4,5 vs 7,8 to get the ratios right
 # Qin = m*cp*(T4 - T3) = delQ for 2,3 vs 4,5
 # QinAB = m*cp*(T7 - T5) = delQ for 4,5 vs 7,8
-def dS(case):
-    ##TODO: check if using m_3 and m_64 is the correct mass flow
-    #combustion chamber: from station 3 to 4
-    #ab combustion: from station 64 to 7
-    T_t3, m_3, T_t4, T_t64, m_64, T_t7 = results[case[0], case[1]]['3']['T'], results[case[0], case[1]]['3']['m'], results[case[0], case[1]]['4']['T'], results[case[0], case[1]]['64']['T'], results[case[0], case[1]]['64']['m'], results[case[0], case[1]]['7']['T']
-    dS_cc = m_3*cp_g*(T_t4 - T_t3)
-    dS_AB = m_64*cp_g*(T_t7 - T_t64) #T64 is where BP and core seem to have mixed? 
-    S_base = T_a / (0.5*(dS_cc + dS_AB)) #super random scaling
-    return dS_cc, dS_AB, S_base
+# def dS(case):
+#     ##TODO: check if using m_3 and m_64 is the correct mass flow
+#     #combustion chamber: from station 3 to 4
+#     #ab combustion: from station 64 to 7
+#     T_t3, m_3, T_t4, T_t64, m_64, T_t7 = results[case[0], case[1]]['3']['T'], results[case[0], case[1]]['3']['m'], results[case[0], case[1]]['4']['T'], results[case[0], case[1]]['64']['T'], results[case[0], case[1]]['64']['m'], results[case[0], case[1]]['7']['T']
+#     dS_cc = m_3*cp_g*(T_t4 - T_t3)
+#     dS_AB = m_64*cp_g*(T_t7 - T_t64) #T64 is where BP and core seem to have mixed? 
+#     S_base = T_a / (0.5*(dS_cc + dS_AB)) #super random scaling
+#     return dS_cc, dS_AB, S_base
 
 def TS_diag(case):
     T_t2, T_t3, T_t4, T_t5, T_t64, T_t7, T_t8 = results[case[0], case[1]]['2']['T'], results[case[0], case[1]]['3']['T'], results[case[0], case[1]]['4']['T'], results[case[0], case[1]]['5']['T'], results[case[0], case[1]]['64']['T'], results[case[0], case[1]]['7']['T'], results[case[0], case[1]]['8']['T']
-    dS_cc, dS_AB, S_base = dS(case)
-    S45 = S_base + dS_cc #constant entropy btwn station 4 and 5
-    S78 = S45 + dS_AB #constant entropy btwn station 7 and 8
-    # print("difference cc ",dS_cc, "difference ab ", dS_AB)
-    # print("base S: ", S_base, "S45: ", S45, "S78: ", S78)
+    # dS_cc, dS_AB, S_base = dS(case)
+    # S45 = S_base + dS_cc #constant entropy btwn station 4 and 5
+    # S78 = S45 + dS_AB #constant entropy btwn station 7 and 8
+
+    # different way of calculating delta(S) (based on NASA infographic)
+    p_t3, p_t4, p_t64, p_t7 =  results[case[0], case[1]]['3']['p'], results[case[0], case[1]]['4']['p'], results[case[0], case[1]]['64']['p'], results[case[0], case[1]]['7']['p']
+    
+    S_base = T_a  #super random scaling
+    S34 = cp_g*np.log(T_t4/T_t3) - R_g*np.log(p_t4/p_t3) + S_base #S4
+    S647 = cp_g*np.log(T_t7/T_t64) - R_g*np.log(p_t7/p_t64) + S34
 
     T_diagram = [T_a, T_t2, T_t3, T_t4, T_t5, T_t64, T_t7, T_t8] #y axis
-    S_diagram = [S_base, S_base, S_base, S45, S45, S45, S78, S78] #x axis
+    #S_diagram = [S_base, S_base, S_base, S45, S45, S45, S78, S78] #x axis
+    S_diagram = [S_base, S_base, S_base, S34, S34, S34, S647, S647] #x axis
     markerlabel = [0, 2, 3, 4, 5, 64, 7, 8]
 
-    ##TODO: calculate stuff for constant volume to get the nice lines instead of straight ones
+
+    def TS_isobar(T1, S1, T2, S2, iter=100):
+        # Delta(S) = n * cp * ln(T2/T1)
+        T = np.linspace(T1, T2, iter)
+        n = (S2 - S1) / (cp_g * np.log(T2 / T1))
+        S = S1 + n * cp_g * np.log(T / T1)
+        return S, T
+
+    S34isobar,  T34isobar  = TS_isobar(T_t3,  S_base, T_t4, S34)
+    S647isobar, T647isobar = TS_isobar(T_t64, S34,    T_t7, S647)
+    S80isobar,  T80isobar  = TS_isobar(T_t8,  S647,   T_a,  S_base)
+
     plt.title(f"T-S diagram at Mach {case[0]}, {case[1]} mode")
     plt.xlabel("S")
     plt.ylabel("T") #would be nice to flip
-    plt.plot([S_diagram[-1], S_diagram[0]], [T_diagram[-1], T_diagram[0]], color = "rosybrown", linestyle = "--") #connecting station 0 and 8
-    plt.plot(S_diagram, T_diagram, "darkorange", marker = "o", mec = 'tab:blue', mfc = 'tab:blue') 
-    
 
+    plt.plot(S_diagram[:3], T_diagram[:3], "darkorange")         
+    plt.plot(S34isobar, T34isobar, "darkorange")                
+    plt.plot(S_diagram[3:6], T_diagram[3:6], "darkorange")      
+    plt.plot(S647isobar, T647isobar, "darkorange")              
+    plt.plot(S_diagram[6:], T_diagram[6:], "darkorange")         
+    plt.plot(S80isobar, T80isobar, color="rosybrown", linestyle="--") 
+    plt.plot(S_diagram, T_diagram, "o", mec="tab:blue", mfc="tab:blue")  #blue points for each station
+
+    #add number for each station
     for i in range(len(T_diagram)):
-        plt.text((S_diagram[i] + 10**6), (T_diagram[i] - T_a*0.25), markerlabel[i]) #somewhat arbitrary offset, label 0 and 2 still overlap
+        plt.text((S_diagram[i] + 20), (T_diagram[i] - T_a*0.25), markerlabel[i]) #somewhat arbitrary offset, label 0 and 2 still overlap
+    
     plt.show()
 
 # UNCOMMENT TO SEE T-S DIAGRAM
@@ -303,10 +327,10 @@ for case in cases:
     eff[(M, mode)] = {'eta_comb': eta_comb, 'eta_thdy': eta_thdy, 'eta_jet': eta_jet_gener,
                       'eta_prop': eta_prop, 'eta_th': eta_thermal, 'eta_total': eta_total}
 
-    print(f'\nM = {M}, {mode}')
-    for k, v in eff[(M, mode)].items():
-        if k.startswith('eta'):
-            print(f'  {k:9s} = {v:.3f}')
+    # print(f'\nM = {M}, {mode}')
+    # for k, v in eff[(M, mode)].items():
+    #     if k.startswith('eta'):
+    #         print(f'  {k:9s} = {v:.3f}')
 
 
 
@@ -337,7 +361,7 @@ for ax, (M, mode) in zip(axs, cases):
     ax.set_title(f"M = {M}, {mode}")
     ax.axis("off")
 plt.tight_layout()
-plt.show()
+# plt.show()
 
 
 
