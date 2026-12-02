@@ -202,35 +202,17 @@ Thrust_wet_max = thrust_calc(cases[2])
 print(f"Thrust\nDry = {Thrust_dry}\nWet, Cruise = {Thrust_wet_cruise}\nWet, Max = {Thrust_wet_max}")
    
 """3. T-S diagrams"""
-# dS = (delQ/T)
-# plan: calculate delta S for 2,3 vs 4,5 and 4,5 vs 7,8 to get the ratios right
-# Qin = m*cp*(T4 - T3) = delQ for 2,3 vs 4,5
-# QinAB = m*cp*(T7 - T5) = delQ for 4,5 vs 7,8
-# def dS(case):
-#     ##TODO: check if using m_3 and m_64 is the correct mass flow
-#     #combustion chamber: from station 3 to 4
-#     #ab combustion: from station 64 to 7
-#     T_t3, m_3, T_t4, T_t64, m_64, T_t7 = results[case[0], case[1]]['3']['T'], results[case[0], case[1]]['3']['m'], results[case[0], case[1]]['4']['T'], results[case[0], case[1]]['64']['T'], results[case[0], case[1]]['64']['m'], results[case[0], case[1]]['7']['T']
-#     dS_cc = m_3*cp_g*(T_t4 - T_t3)
-#     dS_AB = m_64*cp_g*(T_t7 - T_t64) #T64 is where BP and core seem to have mixed? 
-#     S_base = T_a / (0.5*(dS_cc + dS_AB)) #super random scaling
-#     return dS_cc, dS_AB, S_base
 
 def TS_diag(case):
     T_t2, T_t3, T_t4, T_t5, T_t64, T_t7, T_t8 = results[case[0], case[1]]['2']['T'], results[case[0], case[1]]['3']['T'], results[case[0], case[1]]['4']['T'], results[case[0], case[1]]['5']['T'], results[case[0], case[1]]['64']['T'], results[case[0], case[1]]['7']['T'], results[case[0], case[1]]['8']['T']
-    # dS_cc, dS_AB, S_base = dS(case)
-    # S45 = S_base + dS_cc #constant entropy btwn station 4 and 5
-    # S78 = S45 + dS_AB #constant entropy btwn station 7 and 8
 
-    # different way of calculating delta(S) (based on NASA infographic)
+    # calculating delta(S) (based on NASA infographic)
     p_t3, p_t4, p_t64, p_t7 =  results[case[0], case[1]]['3']['p'], results[case[0], case[1]]['4']['p'], results[case[0], case[1]]['64']['p'], results[case[0], case[1]]['7']['p']
-    
     S_base = T_a  #super random scaling
     S34 = cp_g*np.log(T_t4/T_t3) - R_g*np.log(p_t4/p_t3) + S_base #S4
     S647 = cp_g*np.log(T_t7/T_t64) - R_g*np.log(p_t7/p_t64) + S34
 
     T_diagram = [T_a, T_t2, T_t3, T_t4, T_t5, T_t64, T_t7, T_t8] #y axis
-    #S_diagram = [S_base, S_base, S_base, S45, S45, S45, S78, S78] #x axis
     S_diagram = [S_base, S_base, S_base, S34, S34, S34, S647, S647] #x axis
     markerlabel = [0, 2, 3, 4, 5, 64, 7, 8]
 
