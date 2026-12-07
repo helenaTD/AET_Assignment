@@ -290,7 +290,7 @@ for case in cases:
     P_gg = gas_power(st, mode, v_0)
     Q = heat_fun(m_3, deltaT_comb, m_64, deltaT_ab)
 
-    v_j = pf['v_8'] + pf['A_8']*(st['8']['p'] - p_a)/m_7
+    v_j = pf["v_8"] + pf["A_8"]*(st["8"]["p"] - p_a)/m_7 #With a choked nozzle, use effective jet velocity
     
     eta_comb = eta_comb_fun(m_f, m_f_ab, Q)
     eta_thdy =eta_thdy_fun(Q, P_gg)
